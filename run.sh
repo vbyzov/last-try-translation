@@ -79,6 +79,7 @@ print_header() {
   echo -e "  ${CYAN}7)${RESET} Проверить языковое покрытие APK"
   echo -e "  ${CYAN}8)${RESET} Управление бекапами"
   echo -e "  ${CYAN}9)${RESET} Переключить локаль на планшете"
+  echo -e "  ${CYAN}b)${RESET} Полный бэкап планшета (APK + sysinfo)"
   echo -e "  ${CYAN}c)${RESET} Очистить временные файлы (локально)"
   echo -e "  ${CYAN}f)${RESET} Запустить весь pipeline (1→4)"
   echo -e "  ${CYAN}0)${RESET} Выход"
@@ -391,10 +392,55 @@ step5_install() {
   _install_apk() {
     local apk="$1"
     info "Устанавливаю $(basename "$apk")..."
-    if adb install -r "$apk"; then
+    if adb install -r "$apk" 2>/dev/null; then
       ok "Установлено"
     else
-      err "Ошибка установки (системные приложения могут требовать root)"
+      warn "Стандартная установка не удалась. Попробовать через root push?"
+      read -rp "  Установить как системное приложение? [y/N]: " use_push
+      if [[ "$use_push" =~ ^[Yy]$ ]]; then
+        _install_system_apk "$apk"
+      else
+        err "Пропущено"
+      fi
+    fi
+  }
+
+  _install_system_apk() {
+    local apk="$1"
+    local pkg_name
+    pkg_name=$(basename "$apk" | sed 's/_signed\.apk$//' | sed 's/_unsigned\.apk$//')
+
+    info "Устанавливаю через root push..."
+    if ! adb root 2>/dev/null | grep -qE "root|already"; then
+      err "Не удалось получить root. Попробуйте adb root вручную."
+      return 1
+    fi
+    sleep 1
+
+    if ! adb remount 2>/dev/null | grep -qE "remount succeeded|already"; then
+      warn "remount мог не сработать, пробуем всё равно..."
+    fi
+
+    # Найти оригинальный путь на устройстве
+    local orig_path
+    orig_path=$(adb shell pm path "$pkg_name" 2>/dev/null | head -1 | sed 's/package://' | tr -d '\r')
+    if [ -n "$orig_path" ]; then
+      info "Оригинальный путь: $orig_path"
+      adb push "$apk" "$orig_path" 2>/dev/null
+    else
+      # Fallback: push to system-ext
+      local target_dir="/system-ext/priv-app/$pkg_name"
+      info "Путь не найден, создаю $target_dir"
+      adb shell "mkdir -p $target_dir" 2>/dev/null
+      adb push "$apk" "$target_dir/$(basename "$apk" | sed 's/_signed//')" 2>/dev/null
+    fi
+
+    if [ $? -eq 0 ]; then
+      ok "Файл загружен. Нужна перезагрузка."
+      read -rp "  Перезагрузить устройство? [y/N]: " do_reboot
+      [[ "$do_reboot" =~ ^[Yy]$ ]] && adb reboot
+    else
+      err "Не удалось загрузить APK"
     fi
   }
 
@@ -852,6 +898,43 @@ step_clean() {
 }
 
 # =============================================================
+# Полный бэкап планшета
+# =============================================================
+step_backup() {
+  echo ""
+  hr
+  echo -e "  ${BOLD}Полный бэкап планшета${RESET}"
+  hr
+
+  require_device || { pause; return; }
+
+  echo ""
+  echo "  Что скачать?"
+  echo "  1) Всё (system + user APK + sysinfo)"
+  echo "  2) Только пользовательские APK + sysinfo"
+  echo "  3) Только системные APK + sysinfo"
+  echo "  4) Только системная информация (без APK)"
+  echo ""
+  read -rp "  Выбор [1-4]: " sub
+
+  local args=""
+  case "$sub" in
+    1) ;;
+    2) args="-u" ;;
+    3) args="-s" ;;
+    4) args="-n" ;;
+    *) warn "Неверный выбор"; pause; return ;;
+  esac
+
+  echo ""
+  read -rp "  Использовать root? [y/N]: " use_root
+  [[ "$use_root" =~ ^[Yy]$ ]] && args="$args -r"
+
+  bash "$SCRIPT_DIR/backup.sh" $args
+  pause
+}
+
+# =============================================================
 # Полный pipeline
 # =============================================================
 step_full() {
@@ -902,6 +985,7 @@ while true; do
     7) step7_check_locales ;;
     8) step8_backups ;;
     9) step9_locale ;;
+    b) step_backup ;;
     c) step_clean ;;
     f) step_full ;;
     0) echo ""; echo "  Выход."; echo ""; exit 0 ;;

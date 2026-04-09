@@ -334,8 +334,33 @@ class ClaudeTranslator:
 # Утилиты работы со строками
 # =============================================================
 
-def values_dir_to_lang(values_dir: str) -> str:
+def detect_language_from_strings(xml_path: Path) -> str:
+    """Detect language by examining string content for CJK characters."""
+    try:
+        tree = ET.parse(xml_path)
+        root = tree.getroot()
+        cjk_count = 0
+        latin_count = 0
+        for elem in root:
+            if elem.tag == "string" and elem.text:
+                text = elem.text.strip()
+                for ch in text:
+                    if '\u4e00' <= ch <= '\u9fff' or '\u3400' <= ch <= '\u4dbf':
+                        cjk_count += 1
+                    elif 'a' <= ch.lower() <= 'z':
+                        latin_count += 1
+        if cjk_count > latin_count and cjk_count > 10:
+            return "zh"
+    except:
+        pass
+    return "en"
+
+
+def values_dir_to_lang(values_dir: str, xml_path: Path | None = None) -> str:
     if values_dir == "values":
+        # Auto-detect: Chinese cars have Chinese in default values/
+        if xml_path and xml_path.exists():
+            return detect_language_from_strings(xml_path)
         return "en"
     parts = values_dir.split("-", 1)
     return parts[1] if len(parts) > 1 else "en"
@@ -423,13 +448,19 @@ def should_skip(text: str) -> bool:
     if not text or not text.strip():
         return True
     s = text.strip()
+    # Pure numbers/punctuation/symbols
     if re.fullmatch(r'[\d\s\W]+', s):
         return True
     if s.startswith(("http://", "https://", "www.")):
         return True
+    # Java-style package names
     if re.fullmatch(r'[a-z][a-z0-9_.]+\.[a-z][a-z0-9_.]+', s):
         return True
+    # ALL_CAPS constants (but not CJK)
     if re.fullmatch(r'[A-Z_\d]+', s) and len(s) < 20:
+        return True
+    # Single character (unless CJK)
+    if len(s) == 1 and ord(s) < 0x2000:
         return True
     return False
 
@@ -636,7 +667,7 @@ def process_package(pkg_name: str, target_lang: str | None, engine: str, config:
         print("  Нет строк для перевода")
         return
 
-    source_lang = values_dir_to_lang(best_locale)
+    source_lang = values_dir_to_lang(best_locale, best_file)
     string_count = count_strings_in_file(best_file)
     locale_label = LOCALE_NAMES.get(best_locale, best_locale)
     print(f"Источник:   {best_locale} ({locale_label}) — {string_count} строк")
