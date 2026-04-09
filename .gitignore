@@ -1,0 +1,26 @@
+# APK files and backups (large binaries)
+apks/
+backup/
+recompiled/
+decompiled/
+
+# Signing keys
+signing/
+
+# Scan results
+*.json
+zeekr_scan_log.txt
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+
+# Claude memory (private)
+.claude/
