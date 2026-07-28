@@ -1,163 +1,163 @@
 # Zeekr Localization Toolkit
 
-Набор инструментов для перевода китайского Zeekr на английский язык: перевод APK-приложений планшета + диагностика приборной панели через DoIP/UDS.
+A toolkit for translating a China-market Zeekr from Chinese to English: translating the tablet's APK apps + diagnosing the instrument cluster over DoIP/UDS.
 
-## Проблема
+## Problem
 
-Zeekr для китайского рынка поставляется с однолзыковыми приложениями на zh-CN. При переключении системной локали на `en-US` часть интерфейса остается на китайском, потому что у приложений нет папки `values-en/strings.xml`. Приборная панель (кластер) управляется отдельным ECU и не зависит от Android-локали.
+The China-market Zeekr ships with single-language zh-CN apps. When you switch the system locale to `en-US`, part of the UI stays in Chinese because those apps have no `values-en/strings.xml` folder. The instrument cluster is driven by a separate ECU and does not depend on the Android locale.
 
-### Что не переключается на английский
+### What does not switch to English
 
-| Компонент | Package | Причина |
+| Component | Package | Reason |
 |---|---|---|
-| Настройки авто | `com.geely.pma.settings` | Нет `values-en` |
-| Bluetooth телефон | `com.ecarx.btphone` | Нет `values-en` |
-| SystemUI (части) | `com.android.systemui` | Кастомные Zeekr-строки |
-| Launcher виджеты | XCLauncher3 | Нет `values-en` |
-| Климат | `com.zeekr.climate` | Нет перевода |
-| Медиаплеер | `com.zeekr.media` | Нет перевода |
-| Голосовой ассистент | | Только zh-CN |
-| Навигация | Baidu Maps | Только для Китая |
-| Приборная панель | DIS ECU (не Android) | Отдельная прошивка |
+| Car settings | `com.geely.pma.settings` | No `values-en` |
+| Bluetooth phone | `com.ecarx.btphone` | No `values-en` |
+| SystemUI (parts) | `com.android.systemui` | Custom Zeekr strings |
+| Launcher widgets | XCLauncher3 | No `values-en` |
+| Climate | `com.zeekr.climate` | No translation |
+| Media player | `com.zeekr.media` | No translation |
+| Voice assistant | | zh-CN only |
+| Navigation | Baidu Maps | China only |
+| Instrument cluster | DIS ECU (not Android) | Separate firmware |
 
-## Решение
+## Solution
 
-### Путь 1: Перевод APK (планшет)
-
-```
-Планшет (ADB/USB)
-    |
-    v
-01_pull_apks.sh -s -r        Скачать системные APK с root
-    |
-    v
-02_extract_strings.sh         Декомпилировать, извлечь strings.xml
-    |
-    v
-03_translate.py -t en         Перевести zh-CN -> en (Google/DeepSeek/Claude)
-    |
-    v
-04_rebuild.sh                 Пересобрать + подписать APK
-    |
-    v
-adb install / adb push        Установить обратно
-```
-
-### Путь 2: Приборная панель (DoIP/UDS)
+### Path 1: APK translation (tablet)
 
 ```
-Mac -> USB Ethernet -> BMW ENET кабель -> OBD-II
+Tablet (ADB/USB)
     |
     v
-zeekr_full_scan.py            Сканирование сети (15 тестов, raw BPF)
+01_pull_apks.sh -s -r        Pull system APKs with root
+    |
+    v
+02_extract_strings.sh         Decompile, extract strings.xml
+    |
+    v
+03_translate.py -t en         Translate zh-CN -> en (Google/DeepSeek/Claude)
+    |
+    v
+04_rebuild.sh                 Rebuild + sign APK
+    |
+    v
+adb install / adb push        Install back
+```
+
+### Path 2: Instrument cluster (DoIP/UDS)
+
+```
+Mac -> USB Ethernet -> BMW ENET cable -> OBD-II
+    |
+    v
+zeekr_full_scan.py            Network scan (15 tests, raw BPF)
     |
     v
 DoIP TCP -> VGM Gateway -> CAN -> DIS ECU
     |
     v
-UDS WriteDID 0xF1B0 = 11     Язык = American English
+UDS WriteDID 0xF1B0 = 11     Language = American English
 ```
 
-## Быстрый старт
+## Quick start
 
-### Перевод APK
+### APK translation
 
 ```bash
-# Интерактивное меню
+# Interactive menu
 ./run.sh
 
-# Или вручную:
-./01_pull_apks.sh -s -r                    # скачать системные APK с root
-./02_extract_strings.sh                    # декомпилировать
-python3 03_translate.py -t en              # перевести на английский
-./04_rebuild.sh                            # пересобрать
+# Or manually:
+./01_pull_apks.sh -s -r                    # pull system APKs with root
+./02_extract_strings.sh                    # decompile
+python3 03_translate.py -t en              # translate to English
+./04_rebuild.sh                            # rebuild
 
-# Установить обычное приложение
+# Install a regular app
 adb install -r recompiled/<pkg>_signed.apk
 
-# Установить системное приложение
+# Install a system app
 adb root && adb remount
 adb push recompiled/<pkg>_signed.apk /system-ext/priv-app/<AppDir>/<AppName>.apk
 adb reboot
 ```
 
-### Полный бэкап планшета
+### Full tablet backup
 
 ```bash
-./backup.sh              # всё (system + user APK + sysinfo)
-./backup.sh -u           # только пользовательские
-./backup.sh -s           # только системные
-./backup.sh -n           # только sysinfo (без APK)
-./backup.sh -r           # с root для защищённых APK
+./backup.sh              # everything (system + user APKs + sysinfo)
+./backup.sh -u           # user apps only
+./backup.sh -s           # system apps only
+./backup.sh -n           # sysinfo only (no APKs)
+./backup.sh -r           # with root for protected APKs
 ```
 
-### Диагностика кластера
+### Cluster diagnostics
 
 ```bash
-# Подключить BMW ENET кабель к OBD-II, отключить VPN
+# Connect the BMW ENET cable to OBD-II, disable VPN
 sudo python3 zeekr_full_scan.py
-# Результаты: zeekr_scan_results.json + zeekr_scan_log.txt
+# Output: zeekr_scan_results.json + zeekr_scan_log.txt
 ```
 
-## Требования
+## Requirements
 
-| Инструмент | Установка |
+| Tool | Install |
 |---|---|
 | adb | `brew install android-platform-tools` |
-| apktool 2.9.3 | `brew install apktool` (для system apps нужна 2.9.3) |
+| apktool 2.9.3 | `brew install apktool` (system apps need 2.9.3) |
 | OpenJDK | `brew install openjdk` |
-| python3 | встроен в macOS |
+| python3 | built into macOS |
 | deep-translator | `pip3 install deep-translator` |
 | Android build-tools | `sdkmanager "build-tools;35.0.1"` |
 
-## Структура проекта
+## Project structure
 
 ```
 .
-├── run.sh                    # Главное интерактивное меню (пункты 1-9, b, c, f)
-├── backup.sh                 # Полный бэкап планшета (APK + sysinfo + configs)
-├── 01_pull_apks.sh           # Скачать APK с устройства (+ root)
-├── 02_extract_strings.sh     # Декомпиляция + извлечение строк
-├── 03_translate.py           # Перевод (Google / DeepSeek / Claude)
-├── 04_rebuild.sh             # Пересборка + подпись APK
-├── check_locales.py          # Анализ языкового покрытия
-├── config.json               # API ключи и настройки переводчика
+├── run.sh                    # Main interactive menu (items 1-9, b, c, f)
+├── backup.sh                 # Full tablet backup (APKs + sysinfo + configs)
+├── 01_pull_apks.sh           # Pull APKs from the device (+ root)
+├── 02_extract_strings.sh     # Decompile + extract strings
+├── 03_translate.py           # Translate (Google / DeepSeek / Claude)
+├── 04_rebuild.sh             # Rebuild + sign APK
+├── check_locales.py          # Language-coverage analysis
+├── config.json               # Translator API keys and settings
 │
-├── zeekr_full_scan.py        # DoIP/UDS диагностический сканер (raw BPF, 15 тестов)
-├── zeekr_doip_scan.py        # DoIP сканер ECU + чтение DID
-├── doip_diag.py              # DoIP диагностика (kernel sockets)
+├── zeekr_full_scan.py        # DoIP/UDS diagnostic scanner (raw BPF, 15 tests)
+├── zeekr_doip_scan.py        # DoIP ECU scanner + DID read
+├── doip_diag.py              # DoIP diagnostics (kernel sockets)
 ├── doip_raw.py               # Raw UDP DoIP (BPF)
 ├── doip_tcp_raw.py           # Raw TCP DoIP (BPF)
 ├── someip_region.py          # SOME/IP vehicleRegionInf GET/SET
 │
-├── zeekr_region_app/         # Android APK для смены языка через AdaptService
+├── zeekr_region_app/         # Android APK to change language via AdaptService
 │   ├── build.sh
 │   ├── AndroidManifest.xml
 │   └── src/com/zeekr/langset/MainActivity.java
 │
-├── apks/                     # Скачанные APK
-├── decompiled/               # Декомпилированные исходники
-├── translated/               # Оригинальные и переведённые строки
-├── recompiled/               # Готовые подписанные APK
-├── backup/                   # Бэкапы планшета
-└── signing/                  # debug.keystore (пароль: android)
+├── apks/                     # Pulled APKs
+├── decompiled/               # Decompiled sources
+├── translated/               # Original and translated strings
+├── recompiled/               # Final signed APKs
+├── backup/                   # Tablet backups
+└── signing/                  # debug.keystore (password: android)
 ```
 
-## Скрипты перевода APK
+## APK translation scripts
 
-### 03_translate.py — переводчики
+### 03_translate.py — translators
 
-| Движок | Стоимость | Качество | Использование |
+| Engine | Cost | Quality | Usage |
 |---|---|---|---|
-| `google` | Бесплатно | Хорошее | `python3 03_translate.py -e google -t en` |
-| `deepseek` | ~$0.001/1K | Лучше (контекст) | `python3 03_translate.py -e deepseek -t en` |
-| `claude` | ~$0.003/1K | Лучшее | `python3 03_translate.py -e claude -t en` |
+| `google` | Free | Good | `python3 03_translate.py -e google -t en` |
+| `deepseek` | ~$0.001/1K | Better (context) | `python3 03_translate.py -e deepseek -t en` |
+| `claude` | ~$0.003/1K | Best | `python3 03_translate.py -e claude -t en` |
 
-Автоматически определяет китайский как исходный язык по содержимому CJK-символов в `values/strings.xml`. Защищает плейсхолдеры (`%s`, `%1$d`, `\n`) от перевода. Дополняет частичный перевод — уже переведённые строки не трогает.
+Auto-detects Chinese as the source language from the share of CJK characters in `values/strings.xml`. Protects placeholders (`%s`, `%1$d`, `\n`) from translation. Fills in partial translations — already-translated strings are left untouched.
 
-### Установка системных APK
+### Installing system APKs
 
-Обычные приложения ставятся через `adb install -r`. Системные (в `/system-ext/priv-app/`) требуют:
+Regular apps install via `adb install -r`. System apps (in `/system-ext/priv-app/`) require:
 
 ```bash
 adb root
@@ -166,31 +166,31 @@ adb push app_signed.apk /system-ext/priv-app/AppName/AppName.apk
 adb reboot
 ```
 
-При использовании `run.sh` пункт 5 автоматически предлагает root push если обычная установка не удалась.
+When using `run.sh`, item 5 automatically offers a root push if a normal install fails.
 
-## Диагностика кластера (DoIP/UDS)
+## Cluster diagnostics (DoIP/UDS)
 
-Приборная панель (DIS — Driver Information Screen) управляется отдельным ECU через CAN-шину. Доступ через OBD-II Ethernet:
+The instrument cluster (DIS — Driver Information Screen) is driven by a separate ECU over the CAN bus. Access is via OBD-II Ethernet:
 
-**Оборудование:** Mac + USB Ethernet адаптер + BMW ENET кабель (F/G серия)
+**Hardware:** Mac + USB Ethernet adapter + BMW ENET cable (F/G series)
 
-**Протокол:** DoIP (ISO 13400) -> VGM Gateway -> CAN -> DIS ECU -> UDS WriteDID
+**Protocol:** DoIP (ISO 13400) -> VGM Gateway -> CAN -> DIS ECU -> UDS WriteDID
 
-**Ключевые DID:**
+**Key DIDs:**
 - `0xF1B0` — LanguageConfig (11 = American English, 30 = Russian)
 - `0xF1A2` — RegionConfig
 - `0xF190` — VIN
 
-`zeekr_full_scan.py` — автономный сканер (15 тестов):
+`zeekr_full_scan.py` — standalone scanner (15 tests):
 1. Passive listen
 2. ARP bidirectional check
 3. ARP scan (/24 + car subnets)
 4. ICMP ping
-5. DoIP UDP (5 типов запросов)
+5. DoIP UDP (5 request types)
 6. UDS over UDP
-7. DoIP Routing Activation (все варианты)
-8. TCP port scan (100+ портов)
-9. UDP port scan (30+ портов)
+7. DoIP Routing Activation (all variants)
+8. TCP port scan (100+ ports)
+9. UDP port scan (30+ ports)
 10. VLAN tagged frames (802.1Q)
 11. Raw protocols (UDS, SOME/IP, XCP)
 12. Proper DoIP TCP (ZDS-style sequence)
@@ -198,7 +198,7 @@ adb reboot
 14. Spoofed source IPs
 15. Full UDS diagnostic session (ECU scan + DID read + language write)
 
-## Конфигурация
+## Configuration
 
 ### config.json
 
@@ -218,14 +218,14 @@ adb reboot
 }
 ```
 
-## Автомобиль
+## Vehicle
 
 - **Zeekr 001** (VIN: XXXXXXXXXXXXXXXXX)
 - **Zeekr OS 6.7.2**, Android 12 (userdebug), Qualcomm SA8155
-- **4 дисплея:** центральный 2560x1600, кластер 2560x536, HUD 1024x576, задний 1280x360
-- **51 ECU** через DoIP Gateway (VGM) на `169.254.19.1:13400`
-- **Платформа:** ECARX / Geely SEA
+- **4 displays:** central 2560x1600, cluster 2560x536, HUD 1024x576, rear 1280x360
+- **51 ECUs** via the DoIP Gateway (VGM) at `169.254.19.1:13400`
+- **Platform:** ECARX / Geely SEA
 
-## Благодарности
+## Acknowledgements
 
-- [maxim-saplin/zeekr_apk_mod](https://github.com/maxim-saplin/zeekr_apk_mod) — пионерская работа по переводу Zeekr APK
+- [maxim-saplin/zeekr_apk_mod](https://github.com/maxim-saplin/zeekr_apk_mod) — pioneering work on Zeekr APK translation
